@@ -33,6 +33,16 @@ class _VirtProcessDataItemBase(ABC):
                 if len(matching_process_ids) > 0:
                     self.available_process_data[module_id] = matching_process_ids
 
+    def has_all_values(
+        self, process_values: Mapping[str, ProcessDataCollection]
+    ) -> bool:
+        """Return whether all process data required by this item were returned."""
+        return all(
+            module_id in process_values
+            and process_ids.issubset(process_values[module_id])
+            for module_id, process_ids in self.available_process_data.items()
+        )
+
     @abstractmethod
     def get_value(
         self, process_values: Mapping[str, ProcessDataCollection]
@@ -166,7 +176,9 @@ class _VirtProcessDataManager:
         for id in request_data[_VIRT_MODUL_ID]:
             for vpd in self._virt_process_data:
                 if vpd.processid == id:
-                    virtual_process_data_values.append(vpd.get_value(values))
+                    if vpd.has_all_values(values):
+                        virtual_process_data_values.append(vpd.get_value(values))
+                    break
         result["_virt_"] = ProcessDataCollection(virtual_process_data_values)
 
         # add all values which was requested but not the extra ids for the virtual ids
@@ -191,8 +203,10 @@ class ExtendedApiClient(ApiClient):
     async def get_process_data(self) -> Mapping[str, Iterable[str]]:
         process_data = await super().get_process_data()
 
-        self._virt_process_data.initialize(process_data)
-        self._virt_process_data_initialized = True
+        if not self._virt_process_data_initialized:
+            self._virt_process_data.initialize(process_data)
+            self._virt_process_data_initialized = True
+
         return self._virt_process_data.adapt_process_data_response(process_data)
 
     async def get_process_data_values(
@@ -225,9 +239,12 @@ class ExtendedApiClient(ApiClient):
             raise TypeError("Invalid combination of module_id and processdata_id.")
 
         if not self._virt_process_data_initialized:
-            pd = await self.get_process_data()
-            self._virt_process_data.initialize(pd)
-            self._virt_process_data_initialized = True
+            pd = await super().get_process_data()
+
+            # 2nd check if we had a race because of the await
+            if not self._virt_process_data_initialized:
+                self._virt_process_data.initialize(pd)
+                self._virt_process_data_initialized = True
 
         process_values = await super().get_process_data_values(
             self._virt_process_data.adapt_process_value_request(process_data)
