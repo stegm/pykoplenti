@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Add a completeness check for each virtual entity’s required process data and skip computing virtual values when any dependency is absent. This should avoid `KeyError` getting virtual entities which requests missing entities.
+- Fixed a race condition initializing virtual process data. Virtual process data is now determined once per client, so a later get_process_data() call no longer change it.
 
 ## [1.5.1] - 2026-10-22
 

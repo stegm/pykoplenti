@@ -701,3 +701,90 @@ async def test_virtual_process_data_multiple_requested(
             ]
         ),
     }
+
+
+@pytest.mark.asyncio
+async def test_virtual_process_data_values_initialized_once(
+    pykoplenti_extended_client: pykoplenti.ExtendedApiClient,
+    client_response_factory: Callable[
+        [int, Union[list[Any], dict[Any, Any]]], MagicMock
+    ],
+    websession: MagicMock,
+):
+    """Test if virtual process data are initialized only once."""
+    client_response_factory(
+        200,
+        [
+            {"moduleid": "devices:local:pv1", "processdataids": ["P"]},
+            {"moduleid": "devices:local:pv2", "processdataids": ["P"]},
+        ],
+    )
+    client_response_factory(
+        200,
+        [
+            {
+                "moduleid": "devices:local:pv1",
+                "processdata": [
+                    {"id": "P", "unit": "W", "value": 700.0},
+                ],
+            },
+            {
+                "moduleid": "devices:local:pv2",
+                "processdata": [
+                    {"id": "P", "unit": "W", "value": 300.0},
+                ],
+            },
+        ],
+    )
+    client_response_factory(
+        200,
+        [
+            {
+                "moduleid": "devices:local:pv1",
+                "processdata": [
+                    {"id": "P", "unit": "W", "value": 600.0},
+                ],
+            },
+            {
+                "moduleid": "devices:local:pv2",
+                "processdata": [
+                    {"id": "P", "unit": "W", "value": 200.0},
+                ],
+            },
+        ],
+    )
+
+    values1 = await pykoplenti_extended_client.get_process_data_values(
+        {"_virt_": ["pv_P"]}
+    )
+    assert values1 == {
+        "_virt_": pykoplenti.ProcessDataCollection(
+            [pykoplenti.ProcessData(id="pv_P", unit="W", value=1000.0)]
+        ),
+    }
+
+    values2 = await pykoplenti_extended_client.get_process_data_values(
+        {"_virt_": ["pv_P"]}
+    )
+    assert values2 == {
+        "_virt_": pykoplenti.ProcessDataCollection(
+            [pykoplenti.ProcessData(id="pv_P", unit="W", value=800.0)]
+        ),
+    }
+
+    assert (
+        sum(
+            1
+            for call in websession.request.mock_calls
+            if len(call.args) > 0 and call.args[0] == "GET"
+        )
+        == 1
+    )
+    assert (
+        sum(
+            1
+            for call in websession.request.mock_calls
+            if len(call.args) > 0 and call.args[0] == "POST"
+        )
+        == 2
+    )

@@ -203,8 +203,10 @@ class ExtendedApiClient(ApiClient):
     async def get_process_data(self) -> Mapping[str, Iterable[str]]:
         process_data = await super().get_process_data()
 
-        self._virt_process_data.initialize(process_data)
-        self._virt_process_data_initialized = True
+        if not self._virt_process_data_initialized:
+            self._virt_process_data.initialize(process_data)
+            self._virt_process_data_initialized = True
+
         return self._virt_process_data.adapt_process_data_response(process_data)
 
     async def get_process_data_values(
@@ -237,9 +239,12 @@ class ExtendedApiClient(ApiClient):
             raise TypeError("Invalid combination of module_id and processdata_id.")
 
         if not self._virt_process_data_initialized:
-            pd = await self.get_process_data()
-            self._virt_process_data.initialize(pd)
-            self._virt_process_data_initialized = True
+            pd = await super().get_process_data()
+
+            # 2nd check if we had a race because of the await
+            if not self._virt_process_data_initialized:
+                self._virt_process_data.initialize(pd)
+                self._virt_process_data_initialized = True
 
         process_values = await super().get_process_data_values(
             self._virt_process_data.adapt_process_value_request(process_data)
